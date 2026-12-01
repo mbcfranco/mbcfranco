@@ -1,6 +1,6 @@
 # Marcelo Franco
 
-AI full-stack engineer in Toulouse, France. I design and build agents, platforms and websites that are meant to hold up after launch.
+AI forward deployed engineer based in Toulouse, France. I design and build AI agents, platforms and premium websites that are meant to hold up after launch.
 
 [Portfolio](https://itsmbfranco.dev) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
 
