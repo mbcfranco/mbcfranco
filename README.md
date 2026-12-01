@@ -5,9 +5,9 @@ AI forward deployed engineer based in Toulouse, France. I design and build AI ag
 [Portfolio](https://itsmbfranco.dev) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/github-contribution-grid-snake-dark.svg?v=4" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/github-contribution-grid-snake.svg?v=4" />
-  <img alt="A green snake eating through Marcelo Franco's GitHub contribution calendar" src="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/github-contribution-grid-snake.svg?v=4" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/snake-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/snake-light.svg" />
+  <img alt="A green snake eating through Marcelo Franco's GitHub contribution calendar" src="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/snake-light.svg" />
 </picture>
 
 ## Selected work

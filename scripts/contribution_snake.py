@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Animate a green snake across Marcelo Franco's GitHub contribution calendar.
 
-The snake starts off the left edge and grows once for every contribution day it eats.
+The snake starts off the left edge with one square, eats every contribution day in date order and
+grows one square per day. Eaten days go back to the empty colour. Plain SVG with CSS keyframes, no
+text and no script, so it plays inside a GitHub profile README.
+
+Run it as the account owner (`gh auth login`), not from a GitHub Action: the Action token only sees
+the public calendar, so the private days would be missing.
+
+    python3 scripts/contribution_snake.py assets mbcfranco
 """
 
 from __future__ import annotations
@@ -17,7 +24,12 @@ CELL = 11
 GAP = 4
 STEP = CELL + GAP
 RADIUS = 2
-APPROACH = 12
+HEAD_RADIUS = 4
+BODY_RADIUS = 3.5
+APPROACH = 3  # squares outside the left edge where the snake starts
+STEP_MS = 85  # one square of movement
+HOLD = 10  # frames the full snake stays on the emptied calendar
+RESET_MS = 900  # fade the snake out and refill the calendar before looping
 
 LIGHT_LEVELS = ("#eff2f5", "#aceebb", "#4ac26b", "#2da44e", "#116329")
 DARK_LEVELS = ("#151b23", "#033a16", "#196c2e", "#2ea043", "#56d364")
@@ -128,6 +140,7 @@ def play(cells: dict[tuple[int, int], tuple[int, str]]) -> list[Frame]:
     foods = sorted((pos for pos, (level, _date) in cells.items() if level > 0), key=lambda pos: cells[pos][1])
     entry_row = 3 if (3, 0) in grid else min(grid)[0]
 
+    # One square, parked outside the left edge of the calendar.
     body = [(entry_row, -APPROACH)]
     eaten: set[tuple[int, int]] = set()
     frames: list[Frame] = []
@@ -135,14 +148,10 @@ def play(cells: dict[tuple[int, int], tuple[int, str]]) -> list[Frame]:
     def snap(repeat: int = 1) -> None:
         frames.extend([(body.copy(), frozenset(eaten))] * repeat)
 
-    snap(5)
-    for col in range(-APPROACH + 1, 0):
+    snap(4)
+    for col in range(-APPROACH + 1, 1):
         body = [(entry_row, col)]
         snap()
-
-    head = (entry_row, 0) if (entry_row, 0) in grid else min(grid, key=lambda pos: (pos[1], pos[0]))
-    body = [head]
-    snap()
 
     remaining = foods.copy()
     while remaining:
@@ -156,23 +165,19 @@ def play(cells: dict[tuple[int, int], tuple[int, str]]) -> list[Frame]:
                 body.pop()
             snap()
 
-    snap(12)
+    snap(HOLD)
     return frames
 
 
-def _points(samples: list[str]) -> list[tuple[float, str]]:
-    total = len(samples)
-    points = [(0.0, samples[0])]
-    for index in range(1, total):
+def _keyframes(name: str, samples: list[str], total: float) -> str:
+    """Linear keyframes: one point at every change, plus the point right before it."""
+    count = len(samples)
+    keep = {0, count - 1}
+    for index in range(1, count):
         if samples[index] != samples[index - 1]:
-            points.append((index / total, samples[index]))
-    points.append((1.0, samples[-1]))
-    return points
-
-
-def _rule(name: str, samples: list[str]) -> str:
-    frames = "".join(f"{time * 100:.4f}%{{{style}}}" for time, style in _points(samples))
-    return f"@keyframes {name}{{{frames}}}"
+            keep.update((index - 1, index))
+    points = [(index / (count - 1) * total, samples[index]) for index in sorted(keep)]
+    return f"@keyframes {name}{{" + "".join(f"{t:.3f}%{{{style}}}" for t, style in points) + "}"
 
 
 def render(
@@ -185,58 +190,57 @@ def render(
 ) -> str:
     rows = max(row for row, _col in cells) + 1
     cols = max(col for _row, col in cells) + 1
-    origin = APPROACH * STEP
-    width = origin + (cols - 1) * STEP + CELL
+    width = (cols - 1) * STEP + CELL
     height = (rows - 1) * STEP + CELL
-    duration = len(frames) * (70 if len(frames) < 220 else 48)
+    play_ms = (len(frames) - 1) * STEP_MS
+    duration = play_ms + RESET_MS
+    play_pct = play_ms / duration * 100
     empty = levels[0]
     foods = {pos for pos, (level, _date) in cells.items() if level > 0}
-    max_length = max(len(body) for body, _eaten in frames)
+    length = max(len(body) for body, _eaten in frames)
+
     styles = [
-        ".day{shape-rendering:geometricPrecision}",
-        f".snake{{shape-rendering:geometricPrecision;fill:{snake};stroke:{halo};stroke-width:1.25;"
-        f"animation:{duration}ms step-end infinite}}",
-        f".eaten{{animation:{duration}ms step-end infinite}}",
+        f".d{{stroke:{border};stroke-width:1px}}",
+        f".e,.s,.g{{animation-duration:{duration}ms;animation-iteration-count:infinite;animation-timing-function:linear}}",
+        f".s{{fill:{snake};stroke:{halo};stroke-width:1.5px}}",
+        # The snake fades out while the calendar refills, then the film starts again from the left.
+        f"@keyframes g{{0%{{opacity:1}}{play_pct:.3f}%{{opacity:1}}100%{{opacity:0}}}}",
     ]
     shapes: list[str] = []
 
     for index, (pos, (level, _date)) in enumerate(sorted(cells.items(), key=lambda item: (item[0][1], item[0][0]))):
         row, col = pos
-        x = origin + col * STEP
-        y = row * STEP
-        color = levels[level]
+        attrs = f'x="{col * STEP}" y="{row * STEP}" width="{CELL}" height="{CELL}" rx="{RADIUS}"'
         if pos not in foods:
-            shapes.append(
-                f'<rect class="day" x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="{RADIUS}" '
-                f'fill="{color}" stroke="{border}" stroke-width="1"/>'
-            )
+            shapes.append(f'<rect class="d" {attrs} fill="{levels[level]}"/>')
             continue
-        samples = [f"fill:{empty}" if pos in eaten else f"fill:{color}" for _body, eaten in frames]
-        styles.append(_rule(f"e{index}", samples))
-        shapes.append(
-            f'<rect class="day eaten" x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="{RADIUS}" fill="{color}" '
-            f'stroke="{border}" stroke-width="1" style="animation-name:e{index}"/>'
-        )
+        samples = [f"fill:{empty}" if pos in eaten else f"fill:{levels[level]}" for _body, eaten in frames]
+        rule = _keyframes(f"e{index}", samples, play_pct)
+        rule = rule[:-1] + f"100%{{fill:{levels[level]}}}}}"
+        styles.append(rule)
+        shapes.append(f'<rect class="d e" {attrs} fill="{levels[level]}" style="animation-name:e{index}"/>')
 
-    for segment in range(max_length):
+    segments: list[str] = []
+    # Tail first, so the head is drawn on top.
+    for segment in reversed(range(length)):
         samples = []
         for body, _eaten in frames:
-            if segment >= len(body):
-                samples.append("opacity:0;transform:translate(-40px,-40px)")
-                continue
-            row, col = body[segment]
-            samples.append(f"opacity:1;transform:translate({origin + col * STEP}px,{row * STEP}px)")
-        styles.append(_rule(f"s{segment}", samples))
-        radius = 3 if segment == 0 else RADIUS
-        shapes.append(
-            f'<rect class="snake" width="{CELL}" height="{CELL}" rx="{radius}" style="animation-name:s{segment}"/>'
+            # Segments the snake has not grown yet wait under its tail, so new ones come out of it.
+            row, col = body[min(segment, len(body) - 1)]
+            samples.append(f"transform:translate({col * STEP}px,{row * STEP}px)")
+        rule = _keyframes(f"s{segment}", samples, play_pct)
+        styles.append(rule[:-1] + f"100%{{{samples[-1]}}}}}")
+        radius = HEAD_RADIUS if segment == 0 else BODY_RADIUS
+        segments.append(
+            f'<rect class="s" width="{CELL}" height="{CELL}" rx="{radius}" style="animation-name:s{segment}"/>'
         )
 
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 {width + 4} {height + 4}" '
-        f'width="{width:.0f}" height="{height}" role="img" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'width="{width}" height="{height}" role="img" '
         f'aria-label="A green snake eating through the GitHub contribution calendar">'
-        f"<style>{''.join(styles)}</style>{''.join(shapes)}</svg>"
+        f"<style>{''.join(styles)}</style>{''.join(shapes)}"
+        f'<g class="g" style="animation-name:g">{"".join(segments)}</g></svg>'
     )
 
 
@@ -250,8 +254,8 @@ def main() -> None:
         raise SystemExit("The snake finished without eating every contribution day.")
     out.mkdir(parents=True, exist_ok=True)
     themes = (
-        ("github-contribution-grid-snake.svg", LIGHT_LEVELS, LIGHT_BORDER, SNAKE_LIGHT, HALO_LIGHT),
-        ("github-contribution-grid-snake-dark.svg", DARK_LEVELS, DARK_BORDER, SNAKE_DARK, HALO_DARK),
+        ("snake-light.svg", LIGHT_LEVELS, LIGHT_BORDER, SNAKE_LIGHT, HALO_LIGHT),
+        ("snake-dark.svg", DARK_LEVELS, DARK_BORDER, SNAKE_DARK, HALO_DARK),
     )
     for name, levels, border, snake, halo in themes:
         (out / name).write_text(render(cells, frames, levels, border, snake, halo))
