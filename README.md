@@ -6,6 +6,6 @@ AI full-stack engineer in Toulouse, France. I design and build agents, platforms
 
 ## Selected work
 
-**[Toulouse Air Intelligence](https://itsmbfranco.dev/projects/air-quality-agent)** — a Python dashboard and a pandas agent over about 51,000 daily air-quality readings published by Atmo Occitanie. You ask in English or French, by typing or by voice, and every figure is computed from the rows on screen.
+**[Toulouse Air Intelligence](https://github.com/mbcfranco/DataAnalysisAgent)** — a Python dashboard and a pandas agent over about 51,000 daily air-quality readings published by Atmo Occitanie. You ask in English or French, by typing or by voice, and every figure is computed from the rows on screen.
 
-[Watch the walkthrough](https://www.youtube.com/watch?v=IaG4BpGzqzw)
+[Case study](https://itsmbfranco.dev/projects/air-quality-agent) · [Watch the walkthrough](https://www.youtube.com/watch?v=IaG4BpGzqzw)
