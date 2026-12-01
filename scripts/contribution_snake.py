@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Draw a GitHub contribution calendar with a green snake that grows when it eats a day.
+"""Animate a green snake across Marcelo Franco's GitHub contribution calendar.
 
-The squares, gaps and colours match the public contribution graph. There is no
-progress bar under the grid. The snake starts as one square and gains one square
-for every contribution day it eats.
+The snake starts off the left edge, grows once for every contribution day it
+eats, and only then does a house appear. She goes inside. The house and the
+snake leave, and WELCOME TO MY PROFILE fades in at the center.
 """
 
 from __future__ import annotations
 
-import re
+import json
+import subprocess
 import sys
-import urllib.request
 from collections import deque
+from datetime import date
 from pathlib import Path
 
-USER_AGENT = "Mozilla/5.0 (compatible; contribution-snake/1.0)"
 CELL = 11
 GAP = 4
 STEP = CELL + GAP
 RADIUS = 2
+APPROACH = 12
 
-# Colours from GitHub's current contribution graph (light and dark stylesheets).
 LIGHT_LEVELS = ("#eff2f5", "#aceebb", "#4ac26b", "#2da44e", "#116329")
 DARK_LEVELS = ("#151b23", "#033a16", "#196c2e", "#2ea043", "#56d364")
 LIGHT_BORDER = "#1f23280d"
@@ -29,33 +29,68 @@ SNAKE_LIGHT = "#2da44e"
 SNAKE_DARK = "#3fb950"
 HALO_LIGHT = "#ffffff"
 HALO_DARK = "#0d1117"
+TEXT_LIGHT = "#1f2328"
+TEXT_DARK = "#f0f6fc"
+HOUSE_LIGHT = ("#2da44e", "#116329", "#ffffff")
+HOUSE_DARK = ("#3fb950", "#196c2e", "#0d1117")
+
+LEVELS = {
+    "NONE": 0,
+    "FIRST_QUARTILE": 1,
+    "SECOND_QUARTILE": 2,
+    "THIRD_QUARTILE": 3,
+    "FOURTH_QUARTILE": 4,
+}
+
+QUERY = """
+query($login: String!) {
+  user(login: $login) {
+    contributionsCollection {
+      contributionCalendar {
+        weeks {
+          contributionDays {
+            date
+            contributionCount
+            contributionLevel
+            weekday
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+# body, eaten, house visible, snake visible, text visible
+Frame = tuple[list[tuple[int, int]], frozenset[tuple[int, int]], int, int, int]
 
 
-def fetch_calendar(username: str) -> dict[tuple[int, int], int]:
-    request = urllib.request.Request(
-        f"https://github.com/users/{username}/contributions",
-        headers={"User-Agent": USER_AGENT},
+def fetch_calendar(username: str) -> dict[tuple[int, int], tuple[int, str]]:
+    """Return (row, col) -> (level, date) for the calendar the owner sees."""
+    raw = subprocess.check_output(
+        ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"login={username}"],
+        text=True,
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        html = response.read().decode("utf-8", "replace")
-
-    cells: dict[tuple[int, int], int] = {}
-    for tag in re.findall(r"<td\b[^>]*>", html):
-        match = re.search(r'id="contribution-day-component-(\d+)-(\d+)"', tag)
-        level = re.search(r'data-level="(\d)"', tag)
-        if not match or not level:
-            continue
-        cells[(int(match.group(1)), int(match.group(2)))] = int(level.group(1))
+    weeks = json.loads(raw)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    today = date.today().isoformat()
+    cells: dict[tuple[int, int], tuple[int, str]] = {}
+    for col, week in enumerate(weeks):
+        for day in week["contributionDays"]:
+            if day["date"] > today:
+                continue
+            level = LEVELS.get(day["contributionLevel"], 1 if day["contributionCount"] else 0)
+            cells[(day["weekday"], col)] = (level, day["date"])
     if not cells:
         raise SystemExit("GitHub returned a contribution graph with no days.")
     return cells
 
 
-def shortest_path(
+def bfs(
     grid: set[tuple[int, int]],
     start: tuple[int, int],
     goal: tuple[int, int],
-) -> list[tuple[int, int]]:
+    blocked: set[tuple[int, int]],
+) -> list[tuple[int, int]] | None:
     if start == goal:
         return [start]
     queue: deque[tuple[int, int]] = deque([start])
@@ -63,7 +98,7 @@ def shortest_path(
     while queue:
         row, col = queue.popleft()
         for nxt in ((row, col + 1), (row + 1, col), (row, col - 1), (row - 1, col)):
-            if nxt not in grid or nxt in previous:
+            if nxt not in grid or nxt in previous or nxt in blocked:
                 continue
             previous[nxt] = (row, col)
             if nxt == goal:
@@ -75,60 +110,77 @@ def shortest_path(
                 path.reverse()
                 return path
             queue.append(nxt)
-    raise SystemExit(f"No path from {start} to {goal}.")
+    return None
 
 
-def build_route(cells: dict[tuple[int, int], int]) -> list[tuple[int, int]]:
-    """Walk to each contribution day in calendar order, then a few squares past the last one."""
+def next_step(
+    grid: set[tuple[int, int]],
+    head: tuple[int, int],
+    goal: tuple[int, int],
+    body: list[tuple[int, int]],
+) -> tuple[int, int]:
+    blocked = set(body)
+    blocked.discard(head)
+    if len(body) > 1:
+        blocked.discard(body[-1])
+    path = bfs(grid, head, goal, blocked) or bfs(grid, head, goal, set())
+    if not path or len(path) < 2:
+        raise SystemExit(f"No path from {head} to {goal}.")
+    return path[1]
+
+
+def play(cells: dict[tuple[int, int], tuple[int, str]]) -> list[Frame]:
     grid = set(cells)
-    foods = sorted((pos for pos, level in cells.items() if level > 0), key=lambda pos: (pos[1], pos[0]))
-    if not foods:
-        origin = min(grid, key=lambda pos: (pos[1], pos[0]))
-        return [origin]
+    foods = sorted((pos for pos, (level, _date) in cells.items() if level > 0), key=lambda pos: cells[pos][1])
+    entry_row = 3 if (3, 0) in grid else min(grid)[0]
+    gate = max((pos for pos in grid if pos[0] == entry_row), key=lambda pos: pos[1], default=max(grid, key=lambda pos: pos[1]))
+    door = (gate[0], gate[1] + 2)
 
-    start = foods[0]
-    for _ in range(5):
-        left = (start[0], start[1] - 1)
-        if left not in grid:
-            break
-        start = left
-
-    route = [start]
-    for food in foods:
-        route.extend(shortest_path(grid, route[-1], food)[1:])
-
-    direction = (0, 1)
-    if len(route) >= 2:
-        direction = (route[-1][0] - route[-2][0], route[-1][1] - route[-2][1])
-    cursor = route[-1]
-    options = (direction, (0, 1), (1, 0), (0, -1), (-1, 0))
-    for _ in range(6):
-        for drow, dcol in options:
-            nxt = (cursor[0] + drow, cursor[1] + dcol)
-            if nxt in grid and nxt not in route[-6:]:
-                route.append(nxt)
-                cursor = nxt
-                break
-        else:
-            break
-    return route
-
-
-def simulate(route: list[tuple[int, int]], foods: set[tuple[int, int]]):
-    """Return one snapshot per step. The body grows only on a new contribution day."""
-    body = [route[0]]
+    body = [(entry_row, -APPROACH)]
     eaten: set[tuple[int, int]] = set()
-    if route[0] in foods:
-        eaten.add(route[0])
-    frames = [(body.copy(), eaten.copy())]
-    for cell in route[1:]:
-        body.insert(0, cell)
-        if cell in foods and cell not in eaten:
-            eaten.add(cell)
-        else:
-            body.pop()
-        frames.append((body.copy(), eaten.copy()))
-    frames.extend([frames[-1]] * 14)
+    frames: list[Frame] = []
+
+    def snap(house: int, snake: int, text: int, repeat: int = 1) -> None:
+        frames.extend([(body.copy(), frozenset(eaten), house, snake, text)] * repeat)
+
+    snap(0, 1, 0, 5)
+    for col in range(-APPROACH + 1, 0):
+        body = [(entry_row, col)]
+        snap(0, 1, 0)
+
+    head = (entry_row, 0) if (entry_row, 0) in grid else min(grid, key=lambda pos: (pos[1], pos[0]))
+    body = [head]
+    snap(0, 1, 0)
+
+    remaining = foods.copy()
+    while remaining:
+        goal = remaining[0]
+        while body[0] != goal:
+            step = next_step(grid, body[0], goal, body)
+            body.insert(0, step)
+            if step == goal:
+                eaten.add(step)
+            else:
+                body.pop()
+            house = 1 if len(eaten) == len(foods) else 0
+            snap(house, 1, 0)
+        remaining.pop(0)
+
+    while body[0] != gate:
+        step = next_step(grid, body[0], gate, body)
+        body.insert(0, step)
+        body.pop()
+        snap(1, 1, 0)
+    while body[0] != door:
+        row, col = body[0]
+        body.insert(0, (row, col + 1) if row == door[0] else (row + (1 if door[0] > row else -1), col))
+        body.pop()
+        snap(1, 1, 0)
+
+    snap(1, 0, 0, 6)
+    snap(0, 0, 0, 4)
+    snap(0, 0, 1, 28)
+    snap(0, 0, 0, 5)
     return frames
 
 
@@ -143,40 +195,43 @@ def _points(samples: list[str]) -> list[tuple[float, str]]:
 
 
 def _rule(name: str, samples: list[str]) -> str:
-    frames = []
-    for time, style in _points(samples):
-        frames.append(f"{time * 100:.4f}%{{{style}}}")
-    return f"@keyframes {name}{{{''.join(frames)}}}"
+    frames = "".join(f"{time * 100:.4f}%{{{style}}}" for time, style in _points(samples))
+    return f"@keyframes {name}{{{frames}}}"
 
 
 def render(
-    cells: dict[tuple[int, int], int],
-    frames: list[tuple[list[tuple[int, int]], set[tuple[int, int]]]],
+    cells: dict[tuple[int, int], tuple[int, str]],
+    frames: list[Frame],
     levels: tuple[str, ...],
     border: str,
     snake: str,
     halo: str,
+    text_color: str,
+    house_colors: tuple[str, str, str],
 ) -> str:
     rows = max(row for row, _col in cells) + 1
     cols = max(col for _row, col in cells) + 1
-    width = (cols - 1) * STEP + CELL
+    origin = APPROACH * STEP
+    width = origin + (cols - 1) * STEP + CELL + 3 * STEP
     height = (rows - 1) * STEP + CELL
-    duration = max(len(frames) * (130 if len(frames) < 50 else 70 if len(frames) < 160 else 42), 1)
-    foods = {pos for pos, level in cells.items() if level > 0}
+    duration = len(frames) * (70 if len(frames) < 220 else 48)
     empty = levels[0]
-    max_length = max(len(body) for body, _eaten in frames)
-
+    foods = {pos for pos, (level, _date) in cells.items() if level > 0}
+    max_length = max(len(body) for body, *_rest in frames)
     styles = [
         ".day{shape-rendering:geometricPrecision}",
         f".snake{{shape-rendering:geometricPrecision;fill:{snake};stroke:{halo};stroke-width:1.25;"
-        f"animation-duration:{duration}ms;animation-timing-function:step-end;animation-iteration-count:infinite}}",
-        f".eaten{{animation-duration:{duration}ms;animation-timing-function:step-end;animation-iteration-count:infinite}}",
+        f"animation:{duration}ms step-end infinite}}",
+        f".eaten{{animation:{duration}ms step-end infinite}}",
+        f".house,.welcome{{animation:{duration}ms ease infinite}}",
+        f".welcome{{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;"
+        f"font-size:26px;font-weight:700;letter-spacing:1.4px;fill:{text_color}}}",
     ]
     shapes: list[str] = []
 
-    for index, (pos, level) in enumerate(sorted(cells.items(), key=lambda item: (item[0][1], item[0][0]))):
+    for index, (pos, (level, _date)) in enumerate(sorted(cells.items(), key=lambda item: (item[0][1], item[0][0]))):
         row, col = pos
-        x = col * STEP
+        x = origin + col * STEP
         y = row * STEP
         color = levels[level]
         if pos not in foods:
@@ -185,57 +240,88 @@ def render(
                 f'fill="{color}" stroke="{border}" stroke-width="1"/>'
             )
             continue
-        samples = []
-        for _body, eaten in frames:
-            samples.append(f"fill:{empty}" if pos in eaten else f"fill:{color}")
-        name = f"e{index}"
-        styles.append(_rule(name, samples))
+        samples = [f"fill:{empty}" if pos in eaten else f"fill:{color}" for _body, eaten, *_flags in frames]
+        styles.append(_rule(f"e{index}", samples))
         shapes.append(
-            f'<rect class="day eaten" x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="{RADIUS}" '
-            f'fill="{color}" stroke="{border}" stroke-width="1" style="animation-name:{name}"/>'
+            f'<rect class="day eaten" x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="{RADIUS}" fill="{color}" '
+            f'stroke="{border}" stroke-width="1" style="animation-name:e{index}"/>'
         )
 
     for segment in range(max_length):
         samples = []
-        for body, _eaten in frames:
-            if segment >= len(body):
-                samples.append("opacity:0;transform:translate(-24px,-24px)")
+        for body, _eaten, _house, snake_on, _text in frames:
+            if not snake_on or segment >= len(body):
+                samples.append("opacity:0;transform:translate(-40px,-40px)")
                 continue
             row, col = body[segment]
-            samples.append(f"opacity:1;transform:translate({col * STEP}px,{row * STEP}px)")
-        name = f"s{segment}"
-        styles.append(_rule(name, samples))
+            samples.append(f"opacity:1;transform:translate({origin + col * STEP}px,{row * STEP}px)")
+        styles.append(_rule(f"s{segment}", samples))
         radius = 3 if segment == 0 else RADIUS
         shapes.append(
-            f'<rect class="snake" width="{CELL}" height="{CELL}" rx="{radius}" '
-            f'style="animation-name:{name}"/>'
+            f'<rect class="snake" width="{CELL}" height="{CELL}" rx="{radius}" style="animation-name:s{segment}"/>'
         )
 
-    style = "".join(styles)
+    wall, roof, door_color = house_colors
+    door = frames[-1][0][0]
+    # The door coordinate is the last place the head stood while the snake was visible.
+    for body, _eaten, house, snake_on, _text in frames:
+        if house and snake_on:
+            door = body[0]
+    hx = origin + door[1] * STEP
+    hy = door[0] * STEP - 8
+    samples = [f"opacity:{house}" for _body, _eaten, house, _snake, _text in frames]
+    styles.append(_rule("hut", samples))
+    shapes.append(
+        f'<g class="house" style="animation-name:hut">'
+        f'<polygon points="{hx - 3},{hy + 10} {hx + CELL / 2},{hy - 1} {hx + CELL + 3},{hy + 10}" fill="{roof}"/>'
+        f'<rect x="{hx}" y="{hy + 10}" width="{CELL}" height="{CELL + 4}" rx="1" fill="{wall}"/>'
+        f'<rect x="{hx + 3.5}" y="{hy + 15}" width="4" height="8" rx="0.5" fill="{door_color}"/>'
+        f"</g>"
+    )
+
+    samples = [f"opacity:{text}" for *_head, text in frames]
+    styles.append(_rule("title", samples))
+    cx = origin + ((cols - 1) * STEP + CELL) / 2
+    cy = height / 2
+    shapes.append(
+        f'<text class="welcome" x="{cx}" y="{cy}" text-anchor="middle" dominant-baseline="central" '
+        f'style="animation-name:title">WELCOME TO MY PROFILE</text>'
+    )
+
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 {width + 2} {height + 2}" '
-        f'width="{width}" height="{height}" role="img" '
-        f'aria-label="Green snake eating through the GitHub contribution calendar">'
-        f"<style>{style}</style>"
-        f"{''.join(shapes)}</svg>"
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -6 {width + 8} {height + 12}" '
+        f'width="{width:.0f}" height="{height}" role="img" '
+        f'aria-label="A green snake eats the contribution calendar, goes into a house, '
+        f'then WELCOME TO MY PROFILE appears">'
+        f"<style>{''.join(styles)}</style>{''.join(shapes)}</svg>"
     )
 
 
 def main() -> None:
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "dist")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "assets")
     username = sys.argv[2] if len(sys.argv) > 2 else "mbcfranco"
     cells = fetch_calendar(username)
-    foods = {pos for pos, level in cells.items() if level > 0}
-    frames = simulate(build_route(cells), foods)
+    frames = play(cells)
+    foods = sum(level > 0 for level, _date in cells.values())
+    house_at = next(index for index, frame in enumerate(frames) if frame[2])
+    text_at = next(index for index, frame in enumerate(frames) if frame[4])
+    eaten_when_house = frames[house_at][1]
+    if len(eaten_when_house) != foods:
+        raise SystemExit("The house appeared before every contribution day was eaten.")
+    if any(frame[2] for frame in frames[text_at:]):
+        raise SystemExit("The house is still visible after the welcome text.")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "github-contribution-grid-snake.svg").write_text(
-        render(cells, frames, LIGHT_LEVELS, LIGHT_BORDER, SNAKE_LIGHT, HALO_LIGHT)
+    themes = (
+        ("github-contribution-grid-snake.svg", LIGHT_LEVELS, LIGHT_BORDER, SNAKE_LIGHT, HALO_LIGHT, TEXT_LIGHT, HOUSE_LIGHT),
+        ("github-contribution-grid-snake-dark.svg", DARK_LEVELS, DARK_BORDER, SNAKE_DARK, HALO_DARK, TEXT_DARK, HOUSE_DARK),
     )
-    (out / "github-contribution-grid-snake-dark.svg").write_text(
-        render(cells, frames, DARK_LEVELS, DARK_BORDER, SNAKE_DARK, HALO_DARK)
+    for name, levels, border, snake, halo, text, house in themes:
+        (out / name).write_text(render(cells, frames, levels, border, snake, halo, text, house))
+    grown = max(len(body) for body, *_rest in frames)
+    print(
+        f"{len(cells)} days, {foods} eaten, snake grows to {grown}, "
+        f"house at frame {house_at}, welcome at frame {text_at}, {len(frames)} frames"
     )
-    grown = max(len(body) for body, _eaten in frames)
-    print(f"{len(cells)} days, {len(foods)} with contributions, snake grows to {grown}")
 
 
 if __name__ == "__main__":
