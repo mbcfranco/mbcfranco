@@ -15,14 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: generate the snake from the contribution grid
-        uses: Platane/snk@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          github_user_name: ${{ github.repository_owner }}
-          outputs: |
-            dist/github-contribution-grid-snake.svg
-            dist/github-contribution-grid-snake-dark.svg?palette=github-dark
-            dist/github-contribution-grid-snake.gif
+          python-version: "3.12"
+      - name: draw the green snake on the contribution calendar
+        run: python scripts/contribution_snake.py dist ${{ github.repository_owner }}
 
       - name: publish the animation
         uses: crazy-max/ghaction-github-pages@v3.1.0
