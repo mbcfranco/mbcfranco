@@ -4,6 +4,12 @@ AI forward deployed engineer based in Toulouse, France. I design and build AI ag
 
 [Portfolio](https://itsmbfranco.dev) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/output/github-contribution-grid-snake-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/output/github-contribution-grid-snake.svg" />
+  <img alt="A snake eating through Marcelo Franco's GitHub contribution graph" src="https://raw.githubusercontent.com/mbcfranco/mbcfranco/output/github-contribution-grid-snake.svg" />
+</picture>
+
 ## Selected work
 
 **[Toulouse Air Intelligence](https://github.com/mbcfranco/DataAnalysisAgent)** — a Python dashboard and a pandas agent over about 51,000 daily air-quality readings published by Atmo Occitanie. You ask in English or French, by typing or by voice, and every figure is computed from the rows on screen.
