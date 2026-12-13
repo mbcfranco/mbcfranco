@@ -23,7 +23,7 @@ from contribution_snake import (
 )
 
 CALENDAR_MS = 2_000
-FORM_MS = 800
+FORM_MS = 1_200
 PLAY_START = CALENDAR_MS + FORM_MS
 PLAY_MS = 10_000
 CRASH_MS = PLAY_START + PLAY_MS
@@ -193,14 +193,22 @@ def obstacle_x(obstacle: Obstacle, time: int) -> float:
 
 
 def motion_styles() -> list[str]:
-    fade_in = PLAY_START - 140
+    settle = PLAY_START - 120
+    calendar_scale = CELL / DINO_PIXEL
+    origin = (
+        f"transform:translate(var(--sx),var(--sy)) scale({calendar_scale});fill:var(--from);"
+        f"rx:{RADIUS / calendar_scale:.6f}px;stroke-width:{1 / calendar_scale:.6f}px;stroke-opacity:1"
+    )
+    assembled = (
+        "transform:translate(var(--tx),var(--ty)) scale(1);fill:var(--to);rx:0px;stroke-opacity:0"
+    )
     styles = [
         ".animated{animation-duration:var(--loop);animation-iteration-count:infinite;animation-timing-function:linear}",
-        ".active,.pose,.over{animation-timing-function:step-end}",
+        ".active,.particles,.pose,.over{animation-timing-function:step-end}",
         ".scene,.particles,.over{opacity:0}",
         ".inactive{animation-name:inactive}.active{animation-name:active}",
-        ".scene{animation-name:scene}.particles{animation-name:particles}",
-        ".particle{animation-name:form;animation-timing-function:ease-in-out}",
+        ".scene{animation-name:scene}.particles{animation-name:particles,pixel-edges}",
+        ".particle{animation-name:form}.particle-copy{animation-name:form,split}",
         ".lift{animation-name:lift}.over{animation-name:over}.gravel{animation-name:gravel}",
         ".pose{visibility:hidden}.stride-a{visibility:visible}",
         ".pixel{shape-rendering:crispEdges}",
@@ -210,19 +218,22 @@ def motion_styles() -> list[str]:
         "@media(prefers-reduced-motion:reduce){"
         ".animated,.wing-up,.wing-down{animation:none!important}.scene,.particles{display:none}}",
         keyframes("inactive", [(0, "opacity:1"), (CALENDAR_MS, "opacity:1"),
-                               (PLAY_START - 180, "opacity:0"), (LOOP_MS, "opacity:0")]),
+                               (settle, "opacity:0"), (LOOP_MS, "opacity:0")]),
         keyframes("active", [(0, "opacity:1"), (CALENDAR_MS, "opacity:0"), (LOOP_MS, "opacity:0")]),
-        keyframes("scene", [(0, "opacity:0"), (fade_in, "opacity:0"), (PLAY_START, "opacity:1"),
+        keyframes("scene", [(0, "opacity:0"), (settle, "opacity:0"), (PLAY_START, "opacity:1"),
                             (LOOP_MS - 180, "opacity:1"), (LOOP_MS, "opacity:0")]),
-        keyframes("particles", [(0, "opacity:0"), (CALENDAR_MS - 1, "opacity:0"),
-                                (CALENDAR_MS, "opacity:1"), (fade_in, "opacity:1"),
+        # Hand off to the runner once the fully assembled pixels and its first pose align.
+        keyframes("particles", [(0, "opacity:0"), (CALENDAR_MS, "opacity:1"),
                                 (PLAY_START, "opacity:0"), (LOOP_MS, "opacity:0")]),
+        keyframes("pixel-edges", [(0, "shape-rendering:auto"), (settle, "shape-rendering:crispEdges"),
+                                  (LOOP_MS, "shape-rendering:crispEdges")]),
+        keyframes("split", [(0, "opacity:0"), (CALENDAR_MS + 80, "opacity:0"),
+                            (CALENDAR_MS + 450, "opacity:1"), (LOOP_MS, "opacity:1")]),
         keyframes("form", [
-            (0, "transform:translate(var(--sx),var(--sy));fill:var(--from)"),
-            (CALENDAR_MS, "transform:translate(var(--sx),var(--sy));fill:var(--from)"),
-            (CALENDAR_MS + 460, "transform:translate(var(--mx),var(--my)) scale(.65);fill:var(--from)"),
-            (PLAY_START, "transform:translate(var(--tx),var(--ty)) scale(var(--w),var(--h));fill:var(--to)"),
-            (LOOP_MS, "transform:translate(var(--tx),var(--ty)) scale(var(--w),var(--h));fill:var(--to)"),
+            (0, origin),
+            (CALENDAR_MS, f"{origin};animation-timing-function:cubic-bezier(.36,0,.28,1)"),
+            (settle, assembled),
+            (LOOP_MS, assembled),
         ]),
         keyframes("over", [(0, "opacity:0"), (CRASH_MS, "opacity:1"), (LOOP_MS, "opacity:1")]),
         keyframes("gravel", [(0, "transform:translateX(0)"), (PLAY_START, "transform:translateX(0)"),
@@ -287,21 +298,30 @@ def calendar_art(cells: Calendar, theme: Theme, width: int) -> tuple[str, str]:
     if not sources:
         return calendar, ""
 
-    parts = sorted(pixel_runs(POSES["stride-a"], DINO_PIXEL))
+    parts = sorted(
+        (x + offset, y, shade)
+        for x, y, span, shade in pixel_runs(POSES["stride-a"], DINO_PIXEL)
+        for offset in range(0, span, DINO_PIXEL)
+    )
     particles = []
     count = max(len(sources), len(parts))
     for index in range(count):
-        sx, sy, colour = sources[index * len(sources) // count]
-        x, y, span, shade = parts[index * len(parts) // count]
+        source = index * len(sources) // count
+        sx, sy, colour = sources[source]
+        x, y, shade = parts[index * len(parts) // count]
         tx, ty = DINO_X + x, GROUND + y
-        mx = round(sx + (tx - sx) * .69)
-        my = round(sy + (ty - sy) * .66) - (index % 4) * 3 - 4
+        # Extra pieces emerge from their source tile after it starts moving.
+        copy = " particle-copy" if index > 0 and source == (index - 1) * len(sources) // count else ""
         style = (
-            f"--sx:{sx}px;--sy:{sy}px;--mx:{mx}px;--my:{my}px;--tx:{tx}px;--ty:{ty}px;"
-            f"--w:{span / CELL:.5f};--h:{DINO_PIXEL / CELL:.5f};--from:{colour};--to:{theme.dinosaur[shade]}"
+            f"--sx:{sx}px;--sy:{sy}px;--tx:{tx}px;--ty:{ty}px;"
+            f"--from:{colour};--to:{theme.dinosaur[shade]}"
         )
-        particles.append(f'<rect class="animated particle" width="{CELL}" height="{CELL}" rx="1" style="{style}"/>')
-    return calendar, f'<g class="animated particles">{"".join(particles)}</g>'
+        particles.append(
+            f'<rect class="animated particle{copy}" width="{DINO_PIXEL}" height="{DINO_PIXEL}" style="{style}"/>'
+        )
+    return calendar, (
+        f'<g class="animated particles" stroke="{theme.border}" stroke-width="1">{"".join(particles)}</g>'
+    )
 
 
 def scene_art(theme: Theme, width: int) -> str:
