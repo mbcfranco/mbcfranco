@@ -1,6 +1,6 @@
 # Marcelo Franco
 
-**AI Forward Deployed Engineer** · Toulouse, France
+**AI Forward Deployed Engineer**
 
 I work directly with customers from discovery to production. I build AI agents that connect to business data and tools, and the applications teams use to put them to work.
 
