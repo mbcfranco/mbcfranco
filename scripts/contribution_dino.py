@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Generate the animated contribution-calendar runner for the profile README.
+
+    python3 scripts/contribution_dino.py assets mbcfranco
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from itertools import groupby
+from pathlib import Path
+
+from contribution_snake import (
+    CELL,
+    DARK_BORDER,
+    DARK_LEVELS,
+    LIGHT_BORDER,
+    LIGHT_LEVELS,
+    RADIUS,
+    STEP,
+    fetch_calendar,
+)
+
+CALENDAR_MS = 2_000
+FORM_MS = 800
+PLAY_START = CALENDAR_MS + FORM_MS
+PLAY_MS = 10_000
+CRASH_MS = PLAY_START + PLAY_MS
+LOOP_MS = CRASH_MS + 1_400
+
+HEIGHT = 142
+MIN_WIDTH = 761
+GROUND = 120
+DINO_X = 142
+DINO_PIXEL = 4
+SPEED = 0.28  # obstacle pixels per millisecond
+CONTACT_X = DINO_X + 76
+CRASH_CONTACT_X = DINO_X + 59.9  # the nearest cactus arm touches the torso on the crash frame
+
+# Drawn on the same pixel grid so the transformation lands on the first running pose.
+UPRIGHT = (
+    "............ll",
+    "...........lggl",
+    "..........lgggggg",
+    "..........gglegggg",
+    "..........gggeggglll",
+    "..........gggggggggg",
+    ".........dgggllllll",
+    "..l.....dgggll",
+    ".lgg...dgggggggl",
+    "..gggggggggggldl",
+    "...dgggggggld",
+    "....dddgggld",
+    ".......dddd",
+)
+LOW = (
+    "..............ll",
+    ".............lggl",
+    "............lgggggg",
+    ".l...lgggggggglegggg",
+    "..gggggggggggggegggll",
+    "...dggggggggggggggggg",
+    ".....ddgggggglllllll",
+    ".......dddddd...",
+)
+POSES = {
+    "stride-a": UPRIGHT + (".......d..g", ".......dg.gg", ".......dgg"),
+    "stride-b": UPRIGHT + ("......dd.g", ".....dd..g", ".........ggg"),
+    "jump": UPRIGHT + ("......dg.dg", ".......d..gg", "..........gg"),
+    "duck": LOW + (".......d.g..dg", ".......dgg...gg"),
+    "hit": UPRIGHT[:3] + ("..........ggegeggg", "..........gggeggglll", "..........ggegegggg") + UPRIGHT[6:]
+    + (".......d..g", ".......dg.gg", ".......dgg"),
+}
+CACTUS = (
+    "....lg",
+    "....gg",
+    ".lg.gg",
+    ".gg.gg..l",
+    ".gg.gg.gg",
+    ".gg.gg.gg",
+    "..gggggg",
+    "....gg",
+    "....dg",
+)
+BIRD_UP = (".....lg", "....lgg", "..gggg..d", "lgggggggg", "..ddg", "")
+BIRD_DOWN = ("", "", "..gggg..d", "lgggggggg", "..dddgg", ".....dg")
+
+
+@dataclass(frozen=True)
+class Obstacle:
+    contact_ms: int  # relative to the start of the run
+    kind: str
+    response: str
+
+
+OBSTACLES = (
+    Obstacle(1_850, "cactus", "jump"),
+    Obstacle(3_550, "cactus-pair", "jump"),
+    Obstacle(5_350, "bird", "duck"),
+    Obstacle(6_900, "cactus", "jump"),
+    Obstacle(8_350, "bird", "duck"),
+    Obstacle(PLAY_MS, "cactus-pair", "hit"),
+)
+JUMP_BEFORE = 220
+JUMP_AFTER = 560
+JUMP_HEIGHT = 53
+DUCK_BEFORE = 130
+DUCK_AFTER = 420
+
+
+@dataclass(frozen=True)
+class Theme:
+    levels: tuple[str, ...]
+    border: str
+    dinosaur: dict[str, str]
+    plants: dict[str, str]
+    bird: dict[str, str]
+    track: str
+    text: str
+
+
+THEMES = {
+    "light": Theme(
+        LIGHT_LEVELS, LIGHT_BORDER,
+        {"g": "#21834f", "l": "#80d99c", "d": "#155738", "e": "#082b20"},
+        {"g": "#507953", "l": "#81a96a", "d": "#315840"},
+        {"g": "#505f63", "l": "#899a9a", "d": "#354649"},
+        "#768682", "#184833",
+    ),
+    "dark": Theme(
+        DARK_LEVELS, DARK_BORDER,
+        {"g": "#48bd73", "l": "#a7edb5", "d": "#26784b", "e": "#0b3728"},
+        {"g": "#699b62", "l": "#a1cc79", "d": "#406d46"},
+        {"g": "#9ba9ad", "l": "#c0ccca", "d": "#687e80"},
+        "#718582", "#abebbe",
+    ),
+}
+
+Position = tuple[int, int]
+Calendar = dict[Position, tuple[int, str]]
+PixelRun = tuple[int, int, int, str]
+
+
+def pixel_runs(rows: tuple[str, ...], pixel: int) -> list[PixelRun]:
+    runs = []
+    for row, line in enumerate(rows):
+        x = 0
+        for colour, group in groupby(line):
+            width = len(list(group)) * pixel
+            if colour != ".":
+                runs.append((x, (row - len(rows)) * pixel, width, colour))
+            x += width
+    return runs
+
+
+def pixel_art(rows: tuple[str, ...], pixel: int, palette: dict[str, str]) -> str:
+    return "".join(
+        f'<rect x="{x}" y="{y}" width="{width}" height="{pixel}" fill="{palette[colour]}"/>'
+        for x, y, width, colour in pixel_runs(rows, pixel)
+    )
+
+
+def keyframes(name: str, stops: list[tuple[int, str]]) -> str:
+    frames = "".join(f"{time / LOOP_MS * 100:.5f}%{{{value}}}" for time, value in stops)
+    return f"@keyframes {name}{{{frames}}}"
+
+
+def pose_at(time: int) -> str:
+    if time >= PLAY_MS:
+        return "hit"
+    for obstacle in OBSTACLES:
+        elapsed = time - obstacle.contact_ms
+        if obstacle.response == "jump" and -JUMP_BEFORE <= elapsed < JUMP_AFTER:
+            return "jump"
+        if obstacle.response == "duck" and -DUCK_BEFORE <= elapsed < DUCK_AFTER:
+            return "duck"
+    return "stride-a" if time // 120 % 2 == 0 else "stride-b"
+
+
+def jump_height(time: int) -> float:
+    for obstacle in OBSTACLES:
+        elapsed = time - obstacle.contact_ms
+        if obstacle.response == "jump" and -JUMP_BEFORE < elapsed < JUMP_AFTER:
+            progress = (elapsed + JUMP_BEFORE) / (JUMP_BEFORE + JUMP_AFTER)
+            return 4 * JUMP_HEIGHT * progress * (1 - progress)
+    return 0
+
+
+def obstacle_x(obstacle: Obstacle, time: int) -> float:
+    contact = CRASH_CONTACT_X if obstacle.response == "hit" else CONTACT_X
+    return contact + (obstacle.contact_ms - time) * SPEED
+
+
+def motion_styles() -> list[str]:
+    fade_in = PLAY_START - 140
+    styles = [
+        ".animated{animation-duration:var(--loop);animation-iteration-count:infinite;animation-timing-function:linear}",
+        ".active,.pose,.over{animation-timing-function:step-end}",
+        ".scene,.particles,.over{opacity:0}",
+        ".inactive{animation-name:inactive}.active{animation-name:active}",
+        ".scene{animation-name:scene}.particles{animation-name:particles}",
+        ".particle{animation-name:form;animation-timing-function:ease-in-out}",
+        ".lift{animation-name:lift}.over{animation-name:over}.gravel{animation-name:gravel}",
+        ".pose{visibility:hidden}.stride-a{visibility:visible}",
+        ".pixel{shape-rendering:crispEdges}",
+        ".wing-up,.wing-down{animation:340ms step-end infinite wings}",
+        ".wing-down{animation-delay:-170ms}",
+        "@keyframes wings{0%{visibility:visible}50%{visibility:hidden}}",
+        "@media(prefers-reduced-motion:reduce){"
+        ".animated,.wing-up,.wing-down{animation:none!important}.scene,.particles{display:none}}",
+        keyframes("inactive", [(0, "opacity:1"), (CALENDAR_MS, "opacity:1"),
+                               (PLAY_START - 180, "opacity:0"), (LOOP_MS, "opacity:0")]),
+        keyframes("active", [(0, "opacity:1"), (CALENDAR_MS, "opacity:0"), (LOOP_MS, "opacity:0")]),
+        keyframes("scene", [(0, "opacity:0"), (fade_in, "opacity:0"), (PLAY_START, "opacity:1"),
+                            (LOOP_MS - 180, "opacity:1"), (LOOP_MS, "opacity:0")]),
+        keyframes("particles", [(0, "opacity:0"), (CALENDAR_MS - 1, "opacity:0"),
+                                (CALENDAR_MS, "opacity:1"), (fade_in, "opacity:1"),
+                                (PLAY_START, "opacity:0"), (LOOP_MS, "opacity:0")]),
+        keyframes("form", [
+            (0, "transform:translate(var(--sx),var(--sy));fill:var(--from)"),
+            (CALENDAR_MS, "transform:translate(var(--sx),var(--sy));fill:var(--from)"),
+            (CALENDAR_MS + 460, "transform:translate(var(--mx),var(--my)) scale(.65);fill:var(--from)"),
+            (PLAY_START, "transform:translate(var(--tx),var(--ty)) scale(var(--w),var(--h));fill:var(--to)"),
+            (LOOP_MS, "transform:translate(var(--tx),var(--ty)) scale(var(--w),var(--h));fill:var(--to)"),
+        ]),
+        keyframes("over", [(0, "opacity:0"), (CRASH_MS, "opacity:1"), (LOOP_MS, "opacity:1")]),
+        keyframes("gravel", [(0, "transform:translateX(0)"), (PLAY_START, "transform:translateX(0)"),
+                             (CRASH_MS, "transform:translateX(-1040px)"), (LOOP_MS, "transform:translateX(-1040px)")]),
+    ]
+    times = {0, PLAY_MS, *range(0, PLAY_MS, 120)}
+    lift = [(0, "transform:translateY(0)")]
+    for obstacle in OBSTACLES:
+        if obstacle.response == "jump":
+            start = obstacle.contact_ms - JUMP_BEFORE
+            end = obstacle.contact_ms + JUMP_AFTER
+            times.update((start, end))
+            for time in (*range(start, end, 35), end):
+                lift.append((PLAY_START + time, f"transform:translateY({-jump_height(time):.2f}px)"))
+        elif obstacle.response == "duck":
+            times.update((obstacle.contact_ms - DUCK_BEFORE, obstacle.contact_ms + DUCK_AFTER))
+    styles.append(keyframes("lift", lift + [(LOOP_MS, "transform:translateY(0)")]))
+
+    for pose in POSES:
+        changes = [(0, "visibility:visible" if pose == "stride-a" else "visibility:hidden")]
+        for time in sorted(times):
+            prop = "visibility:visible" if pose_at(time) == pose else "visibility:hidden"
+            if prop != changes[-1][1]:
+                changes.append((PLAY_START + time, prop))
+        styles.extend([
+            f".{pose}{{animation-name:{pose}}}",
+            keyframes(pose, changes + [(LOOP_MS, changes[-1][1])]),
+        ])
+
+    for index, obstacle in enumerate(OBSTACLES):
+        start = f"transform:translateX({obstacle_x(obstacle, 0):.2f}px)"
+        stop = f"transform:translateX({obstacle_x(obstacle, PLAY_MS):.2f}px)"
+        styles.append(keyframes(f"obstacle-{index}", [
+            (0, start), (PLAY_START, start), (CRASH_MS, stop), (LOOP_MS, stop),
+        ]))
+    return styles
+
+
+def calendar_art(cells: Calendar, theme: Theme, width: int) -> tuple[str, str]:
+    rows = max(row for row, _ in cells) + 1
+    columns = max(col for _, col in cells) + 1
+    left = (width - ((columns - 1) * STEP + CELL)) // 2
+    top = (HEIGHT - ((rows - 1) * STEP + CELL)) // 2
+    blanks = []
+    green = []
+    sources = []
+    for (row, col), (level, _date) in sorted(cells.items(), key=lambda item: (item[0][1], item[0][0])):
+        x, y = left + col * STEP, top + row * STEP
+        colour = theme.levels[level]
+        square = f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="{RADIUS}" fill="{colour}"/>'
+        if level:
+            green.append(square)
+            sources.append((x, y, colour))
+        else:
+            blanks.append(square)
+
+    calendar = (
+        f'<g stroke="{theme.border}" stroke-width="1">'
+        f'<g class="animated inactive">{"".join(blanks)}</g>'
+        f'<g class="animated active">{"".join(green)}</g></g>'
+    )
+    if not sources:
+        return calendar, ""
+
+    parts = sorted(pixel_runs(POSES["stride-a"], DINO_PIXEL))
+    particles = []
+    count = max(len(sources), len(parts))
+    for index in range(count):
+        sx, sy, colour = sources[index * len(sources) // count]
+        x, y, span, shade = parts[index * len(parts) // count]
+        tx, ty = DINO_X + x, GROUND + y
+        mx = round(sx + (tx - sx) * .69)
+        my = round(sy + (ty - sy) * .66) - (index % 4) * 3 - 4
+        style = (
+            f"--sx:{sx}px;--sy:{sy}px;--mx:{mx}px;--my:{my}px;--tx:{tx}px;--ty:{ty}px;"
+            f"--w:{span / CELL:.5f};--h:{DINO_PIXEL / CELL:.5f};--from:{colour};--to:{theme.dinosaur[shade]}"
+        )
+        particles.append(f'<rect class="animated particle" width="{CELL}" height="{CELL}" rx="1" style="{style}"/>')
+    return calendar, f'<g class="animated particles">{"".join(particles)}</g>'
+
+
+def scene_art(theme: Theme, width: int) -> str:
+    track = (
+        f'<path d="M12 {GROUND}H{width - 12}" stroke="{theme.track}"/>'
+        f'<g class="animated gravel" opacity=".48" fill="{theme.track}">'
+        f'<rect x="0" y="{GROUND + 3}" width="{width + 1040}" height="9" fill="url(#track)"/></g>'
+    )
+    dinosaur = "".join(
+        f'<g class="animated pose {pose}">{pixel_art(rows, DINO_PIXEL, theme.dinosaur)}</g>'
+        for pose, rows in POSES.items()
+    )
+    obstacles = []
+    for index, obstacle in enumerate(OBSTACLES):
+        if obstacle.kind == "bird":
+            body = (
+                f'<g class="wing-up">{pixel_art(BIRD_UP, 3, theme.bird)}</g>'
+                f'<g class="wing-down">{pixel_art(BIRD_DOWN, 3, theme.bird)}</g>'
+            )
+            y = GROUND - 40
+        else:
+            body = pixel_art(CACTUS, 4, theme.plants)
+            if obstacle.kind == "cactus-pair":
+                body += f'<g transform="translate(30)">{pixel_art(CACTUS, 3, theme.plants)}</g>'
+            y = GROUND
+        obstacles.append(
+            f'<g transform="translate(0 {y})"><g class="animated obstacle" style="animation-name:obstacle-{index}">'
+            f"{body}</g></g>"
+        )
+    return (
+        f'<g class="animated scene">{track}<g class="pixel">{"".join(obstacles)}'
+        f'<g transform="translate({DINO_X} {GROUND})"><g class="animated lift">{dinosaur}</g></g></g>'
+        f'<text class="animated over" x="{round(width * .6)}" y="52" text-anchor="middle" fill="{theme.text}"'
+        f' font-family="ui-monospace,monospace" font-size="24" font-weight="700" letter-spacing="4">GAME OVER</text></g>'
+    )
+
+
+def render(cells: Calendar, theme: Theme) -> str:
+    width = max(MIN_WIDTH, max(col for _row, col in cells) * STEP + CELL)
+    calendar, particles = calendar_art(cells, theme, width)
+    styles = "".join(motion_styles())
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{HEIGHT}" viewBox="0 0 {width} {HEIGHT}"'
+        f' style="--loop:{LOOP_MS}ms" role="img" aria-labelledby="title description">'
+        f'<title>Marcelo Franco’s GitHub contribution calendar becomes a dinosaur</title>'
+        f'<desc>Green contribution squares form a pixel dinosaur that jumps over cacti, ducks under birds, and crashes.'
+        f' The calendar then returns and the animation repeats.</desc>'
+        f"<style>{styles}</style>"
+        f'<defs><pattern id="track" width="104" height="9" patternUnits="userSpaceOnUse" fill="{theme.track}">'
+        '<path d="M12 2h7v1h-7zM38 5h4v1h-4zM61 3h8v1h-8zM91 7h3v1h-3z"/></pattern></defs>'
+        f"{calendar}{scene_art(theme, width)}{particles}</svg>\n"
+    )
+
+
+def main() -> None:
+    output = Path(sys.argv[1] if len(sys.argv) > 1 else "assets")
+    username = sys.argv[2] if len(sys.argv) > 2 else "mbcfranco"
+    cells = fetch_calendar(username)
+    output.mkdir(parents=True, exist_ok=True)
+    for name, theme in THEMES.items():
+        (output / f"contribution-dino-{name}.svg").write_text(render(cells, theme), encoding="utf-8")
+    print(f"{len(cells)} calendar days, {LOOP_MS / 1000:g}s per loop")
+
+
+if __name__ == "__main__":
+    main()
