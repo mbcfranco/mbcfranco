@@ -4,7 +4,7 @@
 
 I work directly with customers from discovery to production. I build AI agents that connect to business data and tools, and the applications teams use to put them to work.
 
-[Hiring portfolio](https://hire.itsmbfranco.dev/) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
+[Portfolio](https://hire.itsmbfranco.dev/) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-dark.svg?v=3" />
