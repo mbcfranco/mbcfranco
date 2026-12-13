@@ -1,17 +1,35 @@
 # Marcelo Franco
 
-AI forward deployed engineer based in Toulouse, France. I design and build AI agents, platforms and premium websites that are meant to hold up after launch.
+**AI Forward Deployed Engineer** · Toulouse, France
 
-[Portfolio](https://itsmbfranco.dev) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
+I work directly with customers from discovery to production. I build AI agents that connect to business data and tools, and the applications teams use to put them to work.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-dark.svg?v=2" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-light.svg?v=2" />
-  <img alt="Marcelo Franco's GitHub contribution calendar turns into a green pixel dinosaur that jumps over cacti and ducks under birds" src="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-light.svg?v=2" />
-</picture>
+[Hiring portfolio](https://hire.itsmbfranco.dev/) · [LinkedIn](https://www.linkedin.com/in/itsmbfranco/)
 
 ## Selected work
 
-**[Toulouse Air Intelligence](https://github.com/mbcfranco/DataAnalysisAgent)** — a Python dashboard and a pandas agent over about 51,000 daily air-quality readings published by Atmo Occitanie. You ask in English or French, by typing or by voice, and every figure is computed from the rows on screen.
+### JUR-RE · AI recruitment platform
 
-[Case study](https://itsmbfranco.dev/projects/air-quality-agent) · [Watch the walkthrough](https://www.youtube.com/watch?v=IaG4BpGzqzw)
+At Sinapses AI, I worked with a Dutch recruitment agency to replace its manual workflow in Perspective and Trello. I built its AI funnel builder, Kanban CRM and isolated workspaces. The team published **107 funnels** and consolidated **3,900+ candidate records**.
+
+[JUR-RE case study](https://hire.itsmbfranco.dev/projects/jur-re) · [Walkthrough](https://www.youtube.com/watch?v=uu4lQ_YSGqM)
+
+### ZiaJobs · AI job search and assistant
+
+I founded and shipped a job search platform for AI training work using Next.js and Supabase. It reached **100+ users across 14 countries**. I built eligibility filters, automated job alerts and Luzia, a Claude assistant that uses profiles, CVs and saved jobs to answer questions about applications.
+
+[ZiaJobs case study](https://hire.itsmbfranco.dev/projects/ziajobs) · [Live platform](https://ziajobs.io/)
+
+### Toulouse Air Intelligence · Data agent
+
+I built a Python dashboard and a bilingual LangChain agent over **51,143 air-quality readings** from Atmo Occitanie. The agent runs pandas calculations on the data currently in view and answers typed or spoken questions in English or French.
+
+[Toulouse case study](https://hire.itsmbfranco.dev/projects/air-quality-agent) · [Code](https://github.com/mbcfranco/DataAnalysisAgent) · [Walkthrough](https://www.youtube.com/watch?v=IaG4BpGzqzw)
+
+## Contribution calendar
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-dark.svg?v=3" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-light.svg?v=3" />
+  <img alt="Marcelo Franco's GitHub contribution calendar turns into a green pixel dinosaur that jumps over cacti and ducks under birds" src="https://raw.githubusercontent.com/mbcfranco/mbcfranco/main/assets/contribution-dino-light.svg?v=3" />
+</picture>
