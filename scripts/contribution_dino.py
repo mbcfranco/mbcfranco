@@ -22,13 +22,14 @@ from contribution_snake import (
     fetch_calendar,
 )
 
-CALENDAR_MS = 2_000
+CALENDAR_MS = 1_000
 FORM_MS = 1_200
 PLAY_START = CALENDAR_MS + FORM_MS
 PLAY_MS = 10_000
 CRASH_MS = PLAY_START + PLAY_MS
 RESULT_MS = CRASH_MS + 190
 LOOP_MS = CRASH_MS + 1_800
+RESET_FADE_MS = 260
 
 HEIGHT = 142
 MIN_WIDTH = 761
@@ -198,6 +199,9 @@ def obstacle_x(obstacle: Obstacle, time: int) -> float:
 def motion_styles() -> list[str]:
     settle = PLAY_START - 120
     result_visible = RESULT_MS + 170
+    reset_start = LOOP_MS - RESET_FADE_MS
+    fade_in = "opacity:0;animation-timing-function:ease-in-out"
+    fade_out = "opacity:1;animation-timing-function:ease-in-out"
     calendar_scale = CELL / DINO_PIXEL
     origin = (
         f"transform:translate(var(--sx),var(--sy)) scale({calendar_scale});fill:var(--from);"
@@ -208,7 +212,7 @@ def motion_styles() -> list[str]:
     )
     styles = [
         ".animated{animation-duration:var(--loop);animation-iteration-count:infinite;animation-timing-function:linear}",
-        ".active,.particles,.pose{animation-timing-function:step-end}",
+        ".particles,.pose{animation-timing-function:step-end}",
         ".scene,.particles,.result{opacity:0}",
         ".inactive{animation-name:inactive}.active{animation-name:active}",
         ".scene{animation-name:scene}.particles{animation-name:particles,pixel-edges}",
@@ -222,11 +226,13 @@ def motion_styles() -> list[str]:
         "@keyframes wings{0%{visibility:visible}50%{visibility:hidden}}",
         "@media(prefers-reduced-motion:reduce){"
         ".animated,.wing-up,.wing-down{animation:none!important}.scene,.particles{display:none}}",
+        # Fade the calendar in as the end screen fades out, so the loop joins two identical frames.
         keyframes("inactive", [(0, "opacity:1"), (CALENDAR_MS, "opacity:1"),
-                               (settle, "opacity:0"), (LOOP_MS, "opacity:0")]),
-        keyframes("active", [(0, "opacity:1"), (CALENDAR_MS, "opacity:0"), (LOOP_MS, "opacity:0")]),
+                               (settle, "opacity:0"), (reset_start, fade_in), (LOOP_MS, "opacity:1")]),
+        keyframes("active", [(0, "opacity:1;animation-timing-function:step-end"), (CALENDAR_MS, "opacity:0"),
+                             (reset_start, fade_in), (LOOP_MS, "opacity:1")]),
         keyframes("scene", [(0, "opacity:0"), (settle, "opacity:0"), (PLAY_START, "opacity:1"),
-                            (LOOP_MS - 180, "opacity:1"), (LOOP_MS, "opacity:0")]),
+                            (reset_start, fade_out), (LOOP_MS, "opacity:0")]),
         # Hand off to the runner once the fully assembled pixels and its first pose align.
         keyframes("particles", [(0, "opacity:0"), (CALENDAR_MS, "opacity:1"),
                                 (PLAY_START, "opacity:0"), (LOOP_MS, "opacity:0")]),
@@ -249,7 +255,7 @@ def motion_styles() -> list[str]:
             (LOOP_MS, "opacity:1;transform:translateY(0)"),
         ]),
         keyframes("restart-progress", [(0, "transform:scaleX(1)"), (result_visible, "transform:scaleX(1)"),
-                                       (LOOP_MS, "transform:scaleX(0)")]),
+                                       (reset_start, "transform:scaleX(0)"), (LOOP_MS, "transform:scaleX(0)")]),
         keyframes("gravel", [(0, "transform:translateX(0)"), (PLAY_START, "transform:translateX(0)"),
                              (CRASH_MS, "transform:translateX(-1040px)"), (LOOP_MS, "transform:translateX(-1040px)")]),
     ]
