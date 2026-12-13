@@ -27,7 +27,8 @@ FORM_MS = 1_200
 PLAY_START = CALENDAR_MS + FORM_MS
 PLAY_MS = 10_000
 CRASH_MS = PLAY_START + PLAY_MS
-LOOP_MS = CRASH_MS + 1_400
+RESULT_MS = CRASH_MS + 190
+LOOP_MS = CRASH_MS + 1_800
 
 HEIGHT = 142
 MIN_WIDTH = 761
@@ -118,6 +119,8 @@ class Theme:
     bird: dict[str, str]
     track: str
     text: str
+    result_surface: str
+    result_border: str
 
 
 THEMES = {
@@ -126,14 +129,14 @@ THEMES = {
         {"g": "#21834f", "l": "#80d99c", "d": "#155738", "e": "#082b20"},
         {"g": "#507953", "l": "#81a96a", "d": "#315840"},
         {"g": "#505f63", "l": "#899a9a", "d": "#354649"},
-        "#768682", "#184833",
+        "#768682", "#184833", "#eff8f1", "#98bba2",
     ),
     "dark": Theme(
         DARK_LEVELS, DARK_BORDER,
         {"g": "#48bd73", "l": "#a7edb5", "d": "#26784b", "e": "#0b3728"},
         {"g": "#699b62", "l": "#a1cc79", "d": "#406d46"},
         {"g": "#9ba9ad", "l": "#c0ccca", "d": "#687e80"},
-        "#718582", "#abebbe",
+        "#718582", "#abebbe", "#15251d", "#50745c",
     ),
 }
 
@@ -194,6 +197,7 @@ def obstacle_x(obstacle: Obstacle, time: int) -> float:
 
 def motion_styles() -> list[str]:
     settle = PLAY_START - 120
+    result_visible = RESULT_MS + 170
     calendar_scale = CELL / DINO_PIXEL
     origin = (
         f"transform:translate(var(--sx),var(--sy)) scale({calendar_scale});fill:var(--from);"
@@ -204,12 +208,13 @@ def motion_styles() -> list[str]:
     )
     styles = [
         ".animated{animation-duration:var(--loop);animation-iteration-count:infinite;animation-timing-function:linear}",
-        ".active,.particles,.pose,.over{animation-timing-function:step-end}",
-        ".scene,.particles,.over{opacity:0}",
+        ".active,.particles,.pose{animation-timing-function:step-end}",
+        ".scene,.particles,.result{opacity:0}",
         ".inactive{animation-name:inactive}.active{animation-name:active}",
         ".scene{animation-name:scene}.particles{animation-name:particles,pixel-edges}",
         ".particle{animation-name:form}.particle-copy{animation-name:form,split}",
-        ".lift{animation-name:lift}.over{animation-name:over}.gravel{animation-name:gravel}",
+        ".lift{animation-name:lift}.gravel{animation-name:gravel}.world{animation-name:world}",
+        ".result{animation-name:result}.restart-progress{animation-name:restart-progress;transform-origin:0 0}",
         ".pose{visibility:hidden}.stride-a{visibility:visible}",
         ".pixel{shape-rendering:crispEdges}",
         ".wing-up,.wing-down{animation:340ms step-end infinite wings}",
@@ -235,7 +240,16 @@ def motion_styles() -> list[str]:
             (settle, assembled),
             (LOOP_MS, assembled),
         ]),
-        keyframes("over", [(0, "opacity:0"), (CRASH_MS, "opacity:1"), (LOOP_MS, "opacity:1")]),
+        keyframes("world", [(0, "opacity:1"), (RESULT_MS, "opacity:1"),
+                            (result_visible, "opacity:.25"), (LOOP_MS, "opacity:.25")]),
+        keyframes("result", [
+            (0, "opacity:0;transform:translateY(4px)"),
+            (RESULT_MS, "opacity:0;transform:translateY(4px)"),
+            (result_visible, "opacity:1;transform:translateY(0)"),
+            (LOOP_MS, "opacity:1;transform:translateY(0)"),
+        ]),
+        keyframes("restart-progress", [(0, "transform:scaleX(1)"), (result_visible, "transform:scaleX(1)"),
+                                       (LOOP_MS, "transform:scaleX(0)")]),
         keyframes("gravel", [(0, "transform:translateX(0)"), (PLAY_START, "transform:translateX(0)"),
                              (CRASH_MS, "transform:translateX(-1040px)"), (LOOP_MS, "transform:translateX(-1040px)")]),
     ]
@@ -324,6 +338,22 @@ def calendar_art(cells: Calendar, theme: Theme, width: int) -> tuple[str, str]:
     )
 
 
+def result_art(theme: Theme, width: int) -> str:
+    center = width // 2
+    return (
+        f'<g transform="translate({center} 30)">'
+        '<g class="animated result" font-family="ui-monospace,monospace" text-anchor="middle">'
+        f'<path d="M-135 0H135L142 7V73L135 80H-135L-142 73V7Z"'
+        f' fill="{theme.result_surface}" stroke="{theme.result_border}" stroke-width="1.5"/>'
+        f'<text x="0" y="33" fill="{theme.text}" font-size="28" font-weight="700" letter-spacing="3">GAME OVER</text>'
+        f'<text x="0" y="56" fill="{theme.text}" font-size="22">Restarting</text>'
+        '<g transform="translate(-65 66)">'
+        f'<rect width="130" height="4" fill="{theme.result_border}" opacity=".6"/>'
+        f'<rect class="animated restart-progress" width="130" height="4" fill="{theme.dinosaur["g"]}"/>'
+        '</g></g></g>'
+    )
+
+
 def scene_art(theme: Theme, width: int) -> str:
     track = (
         f'<path d="M12 {GROUND}H{width - 12}" stroke="{theme.track}"/>'
@@ -352,10 +382,9 @@ def scene_art(theme: Theme, width: int) -> str:
             f"{body}</g></g>"
         )
     return (
-        f'<g class="animated scene">{track}<g class="pixel">{"".join(obstacles)}'
-        f'<g transform="translate({DINO_X} {GROUND})"><g class="animated lift">{dinosaur}</g></g></g>'
-        f'<text class="animated over" x="{round(width * .6)}" y="52" text-anchor="middle" fill="{theme.text}"'
-        f' font-family="ui-monospace,monospace" font-size="24" font-weight="700" letter-spacing="4">GAME OVER</text></g>'
+        f'<g class="animated scene"><g class="animated world">{track}<g class="pixel">{"".join(obstacles)}'
+        f'<g transform="translate({DINO_X} {GROUND})"><g class="animated lift">{dinosaur}</g></g></g></g>'
+        f'{result_art(theme, width)}</g>'
     )
 
 
@@ -367,8 +396,8 @@ def render(cells: Calendar, theme: Theme) -> str:
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{HEIGHT}" viewBox="0 0 {width} {HEIGHT}"'
         f' style="--loop:{LOOP_MS}ms" role="img" aria-labelledby="title description">'
         f'<title>Marcelo Franco’s GitHub contribution calendar becomes a dinosaur</title>'
-        f'<desc>Green contribution squares form a pixel dinosaur that jumps over cacti, ducks under birds, and crashes.'
-        f' The calendar then returns and the animation repeats.</desc>'
+        f'<desc>Green contribution squares form a pixel dinosaur that jumps over cacti and ducks under birds.'
+        f' After the last collision, a game over panel shows when the calendar will return.</desc>'
         f"<style>{styles}</style>"
         f'<defs><pattern id="track" width="104" height="9" patternUnits="userSpaceOnUse" fill="{theme.track}">'
         '<path d="M12 2h7v1h-7zM38 5h4v1h-4zM61 3h8v1h-8zM91 7h3v1h-3z"/></pattern></defs>'
