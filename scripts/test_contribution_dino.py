@@ -64,6 +64,12 @@ class ContributionDinoTest(unittest.TestCase):
                     for node in groups["animated particles"]
                 }
                 self.assertEqual(source_colours, {theme.levels[2], theme.levels[4]})
+                primary_particles = [
+                    node for node in groups["animated particles"]
+                    if "particle-copy" not in node.get("class").split()
+                ]
+                self.assertEqual(len(primary_particles), len(groups["animated active"]))
+                self.assertTrue(all(node.get("width") == node.get("height") for node in groups["animated particles"]))
 
     def test_empty_activity_still_renders_a_calendar_and_a_runner(self):
         svg = ET.fromstring(dino.render({(0, 0): (0, "")}, dino.THEMES["light"]))
